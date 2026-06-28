@@ -3,7 +3,7 @@
   "version": "0.0.0",
   "private": true,
   "scripts": {
-    "test": "vitest run src/",
+    "test": "vitest run src/ --passWithNoTests",
     "test-watch": "vitest src/"
   },
   "devDependencies": {
