@@ -117,7 +117,7 @@ export class ChatController {
       case "applyDiff":
       case "reportError": {
         // Architecture debt: there are 2 views, but 1 outgoing message type
-        // These are handled in the Conversation
+        // These are handled in the Conversation , whats this
         break;
       }
       default: {
