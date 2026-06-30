@@ -254,6 +254,12 @@
           ],
           "markdownDescription": "Select the OpenAI model that you want to use.",
           "scope": "application"
+        },
+        "rubberduck.ollama.baseUrl": {
+          "type": "string",
+          "default": "http://localhost:11434",
+          "markdownDescription": "Specify the URL of your local Ollama server.",
+          "scope": "application"
         }
       }
     },
