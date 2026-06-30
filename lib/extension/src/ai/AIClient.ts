@@ -1,14 +1,5 @@
-import {
-  InstructionPrompt,
-  OpenAITextEmbeddingResponse,
-  TextStreamingModel,
-  embed,
-  llamacpp,
-  openai,
-  streamText,
-} from "modelfusion";
+import { OpenAITextEmbeddingResponse, embed, openai } from "modelfusion";
 import * as vscode from "vscode";
-import { z } from "zod";
 import { Logger } from "../logger";
 import { ApiKeyManager } from "./ApiKeyManager";
 
@@ -22,21 +13,13 @@ function getOpenAIBaseUrl(): string {
   );
 }
 
-function getModel() {
-  return z
-    .enum([
-      "gpt-4",
-      "gpt-4-32k",
-      "gpt-4-1106-preview",
-      "gpt-4-0125-preview",
-      "gpt-4-turbo-preview",
-      "gpt-3.5-turbo",
-      "gpt-3.5-turbo-16k",
-      "gpt-3.5-turbo-1106",
-      "gpt-3.5-turbo-0125",
-      "llama.cpp",
-    ])
-    .parse(vscode.workspace.getConfiguration("rubberduck").get("model"));
+function getOllamaConfiguration() {
+  const config = vscode.workspace.getConfiguration("rubberduck.ollama");
+
+  return {
+    baseUrl: config.get("baseUrl", "http://localhost:11434"),
+    model: config.get("model", "qwen2.5-coder:3b"),
+  };
 }
 
 export class AIClient {
@@ -71,37 +54,50 @@ export class AIClient {
   }
 
   async getTextStreamingModel({
+    prompt,
     maxTokens,
     stop,
     temperature = 0,
   }: {
+    prompt: string;
     maxTokens: number;
     stop?: string[] | undefined;
     temperature?: number | undefined;
-  }): Promise<TextStreamingModel<InstructionPrompt>> {
-    const modelConfiguration = getModel();
+  }): Promise<AsyncIterable<string>> {
+    const { baseUrl, model } = getOllamaConfiguration();
+    const response = await fetch(`${baseUrl.replace(/\/$/, "")}/api/generate`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        model,
+        prompt,
+        stream: false,
+        ...(stop != null ? { stop } : {}),
+        options: {
+          temperature,
+          num_predict: maxTokens,
+        },
+      }),
+    });
 
-    return modelConfiguration === "llama.cpp"
-      ? llamacpp
-          .CompletionTextGenerator({
-            // TODO the prompt format needs to be configurable for non-Llama2 models
-            promptTemplate: llamacpp.prompt.Llama2,
-            maxGenerationTokens: maxTokens,
-            stopSequences: stop,
-            temperature,
-          })
-          .withInstructionPrompt()
-      : openai
-          .ChatTextGenerator({
-            api: await this.getOpenAIApiConfiguration(),
-            model: modelConfiguration,
-            maxGenerationTokens: maxTokens,
-            stopSequences: stop,
-            temperature,
-            frequencyPenalty: 0,
-            presencePenalty: 0,
-          })
-          .withInstructionPrompt();
+    if (!response.ok) {
+      throw new Error(
+        `Ollama request failed with status ${response.status}: ${response.statusText}`
+      );
+    }
+
+    const data = (await response.json()) as {
+      response?: string;
+      error?: string;
+    };
+
+    if (data.error != null) {
+      throw new Error(data.error);
+    }
+
+    return (async function* () {
+      yield data.response ?? "";
+    })();
   }
 
   async streamText({
@@ -116,10 +112,11 @@ export class AIClient {
     temperature?: number | undefined;
   }) {
     this.logger.log(["--- Start prompt ---", prompt, "--- End prompt ---"]);
-
-    return streamText({
-      model: await this.getTextStreamingModel({ maxTokens, stop, temperature }),
-      prompt: { instruction: prompt },
+    return await this.getTextStreamingModel({
+      prompt,
+      maxTokens,
+      stop,
+      temperature,
     });
   }
 
